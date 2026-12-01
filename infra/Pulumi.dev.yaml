@@ -1,0 +1,6 @@
+config:
+  erina:kubeContext: kind-erina
+  erina:argocdChartVersion: 10.20.2
+  erina:gitopsRepoUrl: https://github.com/9aia/Erina.git
+  erina:gitopsRevision: main
+encryptionsalt: v1:QZt14zWFgAE=:v1:JhvUPaFWDdMRjt9R:Atq/nmsG6Hpjh07GEr/j5IUaj2RfFg==

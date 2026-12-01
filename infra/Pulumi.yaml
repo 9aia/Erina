@@ -1,0 +1,6 @@
+name: erina
+description: Bootstrap do cluster Erina — instala o Argo CD, que passa a gerenciar todo o resto via GitOps.
+runtime:
+  name: nodejs
+  options:
+    packagemanager: pnpm
