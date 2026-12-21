@@ -1,0 +1,80 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: loki
+    targetRevision: 7.7.0
+    helm:
+      valuesObject:
+        # Um processo só com todos os componentes do Loki, guardando em disco.
+        # Os outros modos exigem object storage (S3) e várias réplicas.
+        deploymentMode: SingleBinary
+        loki:
+          # Sem multi-tenant: um único tenant, sem header X-Scope-OrgID.
+          auth_enabled: false
+          commonConfig:
+            replication_factor: 1
+          storage:
+            type: filesystem
+          schemaConfig:
+            configs:
+              - from: "2024-04-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
+          limits_config:
+            allow_structured_metadata: true
+            volume_enabled: true
+            retention_period: 168h
+          compactor:
+            retention_enabled: true
+            delete_request_store: filesystem
+        singleBinary:
+          replicas: 1
+          persistence:
+            size: 5Gi
+        # Componentes dos modos distribuídos: desligados.
+        read:
+          replicas: 0
+        write:
+          replicas: 0
+        backend:
+          replicas: 0
+        # Caches memcached pedem vários GB de memória por padrão.
+        chunksCache:
+          enabled: false
+        resultsCache:
+          enabled: false
+        # O Grafana fala direto com o Loki; o gateway nginx só serve para
+        # rotear entre componentes distribuídos.
+        gateway:
+          enabled: false
+        # Sidecar que carrega regras de alerta de ConfigMaps/Secrets e, para
+        # isso, pede leitura de todos os Secrets do cluster. As regras de
+        # alerta ficam no Prometheus por enquanto.
+        sidecar:
+          rules:
+            enabled: false
+        lokiCanary:
+          enabled: false
+        test:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

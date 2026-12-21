@@ -23,6 +23,13 @@ spec:
           enabled: false
         kubeProxy:
           enabled: false
+        grafana:
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.monitoring.svc:3100
         prometheus:
           prometheusSpec:
             # Descobre ServiceMonitors, PodMonitors e regras de qualquer app,
