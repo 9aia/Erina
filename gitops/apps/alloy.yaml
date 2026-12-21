@@ -1,0 +1,85 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: alloy
+    targetRevision: 1.17.0
+    helm:
+      valuesObject:
+        # Uma réplica lendo os logs de todos os pods pela API do Kubernetes.
+        # Como DaemonSet, cada instância leria o cluster inteiro e duplicaria
+        # os logs quando houver mais de um nó.
+        controller:
+          type: deployment
+          replicas: 1
+        rbac:
+          # O padrão do chart dá leitura de Secrets e ConfigMaps do cluster
+          # inteiro. Para coletar logs basta isto. (O template junta as duas
+          # listas num ClusterRole e quebra se alguma ficar vazia.)
+          rules:
+            - apiGroups: [""]
+              resources: ["pods", "pods/log"]
+              verbs: ["get", "list", "watch"]
+          clusterRules:
+            - apiGroups: [""]
+              resources: ["namespaces"]
+              verbs: ["get", "list", "watch"]
+        alloy:
+          enableReporting: false
+          configMap:
+            content: |
+              // Descobre todos os pods do cluster.
+              discovery.kubernetes "pods" {
+                role = "pod"
+              }
+
+              // Transforma metadados do pod em labels do Loki.
+              discovery.relabel "pods" {
+                targets = discovery.kubernetes.pods.targets
+
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  target_label  = "namespace"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_name"]
+                  target_label  = "container"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+                  target_label  = "app"
+                }
+              }
+
+              // Lê os logs pela API do Kubernetes (pods/log), sem montar
+              // diretórios do nó no container.
+              loki.source.kubernetes "pods" {
+                targets    = discovery.relabel.pods.output
+                forward_to = [loki.write.default.receiver]
+              }
+
+              loki.write "default" {
+                endpoint {
+                  url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+                }
+              }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
