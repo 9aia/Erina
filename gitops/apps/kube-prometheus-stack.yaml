@@ -30,6 +30,15 @@ spec:
               type: loki
               access: proxy
               url: http://loki.monitoring.svc:3100
+              jsonData:
+                # Transforma o trace_id=... das linhas de log em link para o
+                # trace no Tempo. "$$" escapa o "$" da interpolação de
+                # variáveis de ambiente do provisionamento do Grafana.
+                derivedFields:
+                  - name: TraceID
+                    matcherRegex: "trace_id=([0-9a-f]{32})"
+                    datasourceUid: tempo
+                    url: "$${__value.raw}"
             - name: Tempo
               uid: tempo
               type: tempo

@@ -1,0 +1,58 @@
+# Alertas da aplicação de demonstração. São estes que vão acionar o agente.
+#
+# Erro e latência vêm das métricas que o metrics-generator do Tempo calcula a
+# partir dos spans (passo 6): nenhuma linha de código de métrica na app. Só
+# spans SERVER contam, para medir o que o serviço responde, não as chamadas
+# que ele faz.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: erina-demo
+  namespace: demo
+spec:
+  groups:
+    - name: erina-demo.rules
+      rules:
+        - alert: DemoHighErrorRate
+          expr: |
+            (
+              sum by (service) (rate(traces_spanmetrics_calls_total{service=~"shop|payments", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[2m]))
+              /
+              sum by (service) (rate(traces_spanmetrics_calls_total{service=~"shop|payments", span_kind="SPAN_KIND_SERVER"}[2m]))
+            ) > 0.05
+          for: 2m
+          labels:
+            severity: warning
+            namespace: demo
+          annotations:
+            summary: "{{ $labels.service }}: {{ $value | humanizePercentage }} das requisições com erro"
+            description: >-
+              Mais de 5% das requisições do serviço {{ $labels.service }} terminaram
+              em erro nos últimos 2 minutos (métrica derivada dos spans pelo Tempo).
+
+        - alert: DemoHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (service, le) (rate(traces_spanmetrics_latency_bucket{service=~"shop|payments", span_kind="SPAN_KIND_SERVER"}[5m]))
+            ) > 1
+          for: 3m
+          labels:
+            severity: warning
+            namespace: demo
+          annotations:
+            summary: "{{ $labels.service }}: p95 de {{ $value | humanizeDuration }}"
+            description: >-
+              O percentil 95 da latência do serviço {{ $labels.service }} passou
+              de 1 segundo nos últimos 5 minutos.
+
+        - alert: DemoPodRestarting
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="demo"}[10m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} reiniciou {{ $value | humanize }} vezes em 10 minutos"
+            description: >-
+              O container {{ $labels.container }} do pod {{ $labels.pod }} está
+              reiniciando. Verifique o motivo do último término
+              (kube_pod_container_status_last_terminated_reason), por exemplo OOMKilled.

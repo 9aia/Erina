@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: shop
+    app.kubernetes.io/part-of: erina-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shop
+        app.kubernetes.io/part-of: erina-demo
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: shop
+          image: ghcr.io/9aia/erina-demo:0.1.0
+          args: [uvicorn, erina_demo.shop:app, --host, 0.0.0.0, --port, "8080"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PAYMENTS_URL
+              value: http://payments.demo.svc:8080
+            - name: FAULT_ERROR_RATE
+              value: "0"
+            - name: FAULT_LATENCY_MS
+              value: "0"
+            - name: FAULT_LEAK_MB_PER_REQ
+              value: "0"
+            - name: OTEL_SERVICE_NAME
+              value: shop
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://alloy.monitoring.svc:4317
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_METRICS_EXPORTER
+              value: none
+            - name: OTEL_LOGS_EXPORTER
+              value: none
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: deployment.environment=lab,service.namespace=erina-demo
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: shop
+spec:
+  selector:
+    app.kubernetes.io/name: shop
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
