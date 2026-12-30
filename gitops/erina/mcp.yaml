@@ -1,0 +1,120 @@
+# Servidor MCP de observabilidade: as ferramentas que o agente usa para
+# investigar. Somente leitura em todas as camadas:
+#   - o código só faz GET em endpoints de consulta;
+#   - a ServiceAccount só pode ler pods e eventos do namespace demo;
+#   - consultas de logs/traces são montadas pelo servidor, sempre filtradas
+#     por ALLOWED_NAMESPACES.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: erina-mcp
+  namespace: erina
+---
+# Role (não ClusterRole) no namespace investigado: o acesso não vaza para
+# outros namespaces nem para Secrets/ConfigMaps.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: erina-mcp-read
+  namespace: demo
+rules:
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: erina-mcp-read
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: erina-mcp
+    namespace: erina
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: erina-mcp-read
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: erina-mcp
+  namespace: erina
+  labels:
+    app.kubernetes.io/name: erina-mcp
+    app.kubernetes.io/part-of: erina
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: erina-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: erina-mcp
+        app.kubernetes.io/part-of: erina
+    spec:
+      serviceAccountName: erina-mcp
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: ghcr.io/9aia/erina-mcp:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ALLOWED_NAMESPACES
+              value: demo
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: erina-mcp
+  namespace: erina
+  labels:
+    app.kubernetes.io/name: erina-mcp
+spec:
+  selector:
+    app.kubernetes.io/name: erina-mcp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Só pods do próprio namespace erina (o agente) falam com o servidor MCP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: erina-mcp-from-erina-only
+  namespace: erina
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: erina-mcp
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 8080
+          protocol: TCP
