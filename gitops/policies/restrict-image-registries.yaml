@@ -1,0 +1,42 @@
+# Só imagens de registries conhecidos, sempre com o registry escrito por
+# extenso ("nginx" sozinho é recusado: não deixa claro de onde vem).
+#
+# Em Audit por enquanto: a lista ainda está sendo calibrada. Para virar Deny,
+# o ideal é restringir também por organização (ex.: docker.io/grafana/).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-image-registries
+  annotations:
+    policies.kyverno.io/title: Restrict image registries
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  variables:
+    - name: allowed
+      expression: >-
+        ['docker.io/', 'quay.io/', 'ghcr.io/', 'registry.k8s.io/',
+         'ecr-public.aws.com/', 'reg.kyverno.io/']
+    - name: images
+      expression: >-
+        (object.spec.containers
+        + object.spec.?initContainers.orValue([])
+        + object.spec.?ephemeralContainers.orValue([])).map(c, c.image)
+  validations:
+    - expression: >-
+        variables.images.all(img,
+          variables.allowed.exists(r, img.startsWith(r)))
+      messageExpression: >-
+        'Registry não permitido. Permitidos: ' + variables.allowed.join(', ')

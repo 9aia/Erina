@@ -1,0 +1,36 @@
+# Exceções à disallow-host-access. Cada uma é uma decisão consciente, com
+# motivo e escopo mínimo, e fica no Git: revisar exceções é revisar PR.
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: node-exporter-host-access
+  namespace: kyverno
+spec:
+  policyRefs:
+    - name: disallow-host-access
+      kind: ValidatingPolicy
+  # O node-exporter mede o nó, não o container: precisa da rede e dos
+  # processos do host e de montar /proc, /sys e / em modo leitura.
+  # Label sozinho qualquer um põe no pod; exigir também a ServiceAccount do
+  # node-exporter estreita a exceção a quem já pode usar aquela conta.
+  matchConditions:
+    - name: node-exporter-pod
+      expression: >-
+        object.metadata.namespace == 'monitoring' &&
+        object.metadata.?labels['app.kubernetes.io/name'].orValue('') == 'prometheus-node-exporter' &&
+        object.spec.?serviceAccountName.orValue('') == 'kube-prometheus-stack-prometheus-node-exporter'
+---
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: local-path-helper-pods
+  namespace: kyverno
+spec:
+  policyRefs:
+    - name: disallow-host-access
+      kind: ValidatingPolicy
+  # O provisionador de volumes do kind cria pods auxiliares com hostPath para
+  # criar e apagar os diretórios dos PVCs no disco do nó.
+  matchConditions:
+    - name: local-path-storage-namespace
+      expression: object.metadata.namespace == 'local-path-storage'

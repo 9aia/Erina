@@ -1,0 +1,45 @@
+# Bloqueia pods que escapam do isolamento do container: modo privilegiado,
+# namespaces do host (rede, processos, IPC) e volumes hostPath. É o núcleo do
+# perfil "baseline" do Pod Security Standards.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: disallow-host-access
+  annotations:
+    policies.kyverno.io/title: Disallow host access
+    policies.kyverno.io/severity: high
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  # Gera a mesma regra para Deployments, StatefulSets etc.: o erro aparece no
+  # apply do Deployment, não escondido nos eventos do ReplicaSet.
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers
+        + object.spec.?initContainers.orValue([])
+        + object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - expression: >-
+        variables.containers.all(c,
+          !c.?securityContext.?privileged.orValue(false))
+      message: Containers privilegiados não são permitidos.
+    - expression: >-
+        !object.spec.?hostNetwork.orValue(false) &&
+        !object.spec.?hostPID.orValue(false) &&
+        !object.spec.?hostIPC.orValue(false)
+      message: hostNetwork, hostPID e hostIPC não são permitidos.
+    - expression: >-
+        object.spec.?volumes.orValue([]).all(v, !has(v.hostPath))
+      message: Volumes hostPath não são permitidos.
