@@ -1,0 +1,41 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts  # repository url and fixed version of tempo chart
+    chart: tempo
+    targetRevision: 3.2.2
+    helm:
+      valuesObject:
+        tempo:
+          reportingEnabled: false # don't send usage statistics to grafana cloud
+          retention: 72h # chart sends this value to component that deletes old blocks
+          metricsGenerator: # start the tempo metrics generator to send metrics to prometheus
+            enabled: true
+            remoteWriteUrl: http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/write
+            storage:
+              path: /var/tempo/generator
+          overrides: # which metrics to generate
+            defaults:
+              metrics_generator:
+                processors: # which generator processors to use
+                  - service-graphs
+                  - span-metrics
+        persistence:
+          enabled: true
+          size: 5Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

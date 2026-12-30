@@ -30,8 +30,31 @@ spec:
               type: loki
               access: proxy
               url: http://loki.monitoring.svc:3100
+            - name: Tempo
+              uid: tempo
+              type: tempo
+              access: proxy
+              url: http://tempo.monitoring.svc:3200
+              jsonData:
+                serviceMap:
+                  datasourceUid: prometheus
+                nodeGraph:
+                  enabled: true
+                tracesToLogsV2:
+                  datasourceUid: loki
+                  spanStartTimeShift: "-5m"
+                  spanEndTimeShift: "5m"
+                  tags:
+                    - key: k8s.namespace.name
+                      value: namespace
+                    - key: k8s.pod.name
+                      value: pod
         prometheus:
           prometheusSpec:
+            # Aceita métricas via remote write (usado pelo metrics-generator do
+            # Tempo). Qualquer pod do cluster passa a poder gravar aqui; fechar
+            # com NetworkPolicy no passo do Kyverno.
+            enableRemoteWriteReceiver: true
             # Descobre ServiceMonitors, PodMonitors e regras de qualquer app,
             # não só os que este chart cria.
             serviceMonitorSelectorNilUsesHelmValues: false

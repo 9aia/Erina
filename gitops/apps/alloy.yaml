@@ -31,8 +31,21 @@ spec:
             - apiGroups: [""]
               resources: ["namespaces"]
               verbs: ["get", "list", "watch"]
+            - apiGroups: ["apps"]
+              resources: ["replicasets"]
+              verbs: ["get", "list", "watch"]
         alloy:
           enableReporting: false
+          extraPorts:
+            - name: otlp-grpc
+              port: 4317
+              targetPort: 4317
+              protocol: TCP
+              appProtocol: grpc
+            - name: otlp-http
+              port: 4318
+              targetPort: 4318
+              protocol: TCP
           configMap:
             content: |
               // Descobre todos os pods do cluster.
@@ -72,6 +85,49 @@ spec:
               loki.write "default" {
                 endpoint {
                   url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+                }
+              }
+              // Recebe traces OTLP das aplicações (gRPC 4317, HTTP 4318).
+              otelcol.receiver.otlp "default" {
+                grpc {
+                  endpoint = "0.0.0.0:4317"
+                }
+                http {
+                  endpoint = "0.0.0.0:4318"
+                }
+                output {
+                  traces = [otelcol.processor.k8sattributes.default.input]
+                }
+              }
+
+              // Descobre o pod de origem pelo IP e anexa metadados do k8s.
+              otelcol.processor.k8sattributes "default" {
+                extract {
+                  metadata = [
+                    "k8s.namespace.name",
+                    "k8s.pod.name",
+                    "k8s.deployment.name",
+                    "k8s.node.name",
+                  ]
+                }
+                output {
+                  traces = [otelcol.processor.batch.default.input]
+                }
+              }
+
+              // Agrupa spans antes de enviar: menos requisições ao Tempo.
+              otelcol.processor.batch "default" {
+                output {
+                  traces = [otelcol.exporter.otlp.tempo.input]
+                }
+              }
+
+              otelcol.exporter.otlp "tempo" {
+                client {
+                  endpoint = "tempo.monitoring.svc:4317"
+                  tls {
+                    insecure = true
+                  }
                 }
               }
   destination:
