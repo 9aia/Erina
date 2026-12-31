@@ -1,0 +1,46 @@
+# Tráfego constante para o shop. Sem carga não há métricas, nem alertas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: loadgen
+    app.kubernetes.io/part-of: erina-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loadgen
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: loadgen
+        app.kubernetes.io/part-of: erina-demo
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: loadgen
+          image: ghcr.io/9aia/erina-demo:0.1.0
+          # Sem opentelemetry-instrument: o gerador de carga não é parte do
+          # sistema observado, então não gera traces próprios.
+          command: [python, -m, erina_demo.loadgen]
+          env:
+            - name: SHOP_URL
+              value: http://shop.demo.svc:8080
+            - name: LOADGEN_RPS
+              value: "2"
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {memory: 96Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

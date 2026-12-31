@@ -1,0 +1,60 @@
+name: demo-image
+
+# Constrói a imagem da aplicação de demonstração e publica no GHCR.
+# A versão vem de apps/demo/VERSION; os manifestos em gitops/demo usam essa
+# tag. Mudou o código da app: suba o VERSION e a tag nos manifestos no mesmo PR.
+on:
+  pull_request:
+    paths:
+      - apps/demo/**
+      - .github/workflows/demo-image.yaml
+  push:
+    branches: [main]
+    paths:
+      - apps/demo/**
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/erina-demo
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read version
+        id: version
+        run: echo "version=$(cat apps/demo/VERSION)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      # PRs vindos de forks não recebem permissão de escrita no registry:
+      # nesses casos a imagem só é construída, sem publicar.
+      - name: Log in to GHCR
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/demo
+          push: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+          # Duas tags: a versão (usada nos manifestos) e o commit, imutável,
+          # para saber exatamente de qual código a imagem veio.
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          provenance: true
+          sbom: true
