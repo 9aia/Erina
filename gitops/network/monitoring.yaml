@@ -6,8 +6,9 @@
 # outros, o endpoint de remote write do Prometheus (aberto no passo 6) e as
 # portas Jaeger/Zipkin do Tempo que o chart não deixa desligar.
 #
-# Quando o agente existir, ele ganha uma regra própria para consultar
-# Prometheus, Loki e Tempo.
+# A única entrada de fora é o servidor MCP do Erina (namespace erina), e só
+# nas portas de consulta: ele não alcança o Alertmanager nem portas de
+# ingestão.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -23,6 +24,34 @@ spec:
   ingress:
     - from:
         - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: query-ports-from-erina-mcp
+  namespace: monitoring
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [prometheus, loki, tempo]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: erina
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: erina-mcp
+      ports:
+        - port: 9090
+          protocol: TCP
+        - port: 3100
+          protocol: TCP
+        - port: 3200
+          protocol: TCP
 ---
 # O Alloy é a porta de entrada da telemetria: aplicações de qualquer
 # namespace mandam traces OTLP para ele. Só as portas OTLP ficam abertas
