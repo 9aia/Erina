@@ -58,6 +58,31 @@ spec:
                       value: namespace
                     - key: k8s.pod.name
                       value: pod
+        alertmanager:
+          config:
+            # O Helm mescla mapas mas substitui listas: por isso a rota e o
+            # receiver "null" do Watchdog padrão do chart estão repetidos aqui.
+            route:
+              routes:
+                - receiver: "null"
+                  matchers:
+                    - alertname = "Watchdog"
+                # Alertas da app de demonstração vão para o agente do Erina.
+                - receiver: erina
+                  matchers:
+                    - namespace = "demo"
+                  group_by: [namespace, alertname]
+                  group_wait: 30s
+                  group_interval: 5m
+                  repeat_interval: 4h
+            receivers:
+              - name: "null"
+              - name: erina
+                webhook_configs:
+                  - url: http://erina-agent.erina.svc:8080/alerts
+                    # O agente investiga só o que está disparando.
+                    send_resolved: false
+                    max_alerts: 20
         prometheus:
           prometheusSpec:
             # Aceita métricas via remote write (usado pelo metrics-generator do
