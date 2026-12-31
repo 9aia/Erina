@@ -1,0 +1,27 @@
+name: policies
+
+on:
+  pull_request:
+    paths:
+      - gitops/policies/**
+      - tests/policies/**
+      - .github/workflows/policies.yaml
+  push:
+    branches: [main]
+    paths:
+      - gitops/policies/**
+      - tests/policies/**
+
+permissions:
+  contents: read
+
+jobs:
+  kyverno-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Mesma versão do Kyverno instalado no cluster (gitops/apps/kyverno.yaml).
+      - name: Run Kyverno policy tests
+        run: >-
+          docker run --rm -v "$PWD":/repo:ro -w /repo/tests/policies
+          ghcr.io/kyverno/kyverno-cli:v1.20.0 test . --remove-color

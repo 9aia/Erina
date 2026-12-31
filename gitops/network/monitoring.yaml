@@ -1,0 +1,49 @@
+# Isolamento de rede dos backends de observabilidade.
+#
+# Sem NetworkPolicy, qualquer pod de qualquer namespace fala com qualquer
+# pod. Aqui os backends (Prometheus, Alertmanager, Loki, Tempo) passam a
+# aceitar conexões só de dentro do namespace monitoring. Isso fecha, entre
+# outros, o endpoint de remote write do Prometheus (aberto no passo 6) e as
+# portas Jaeger/Zipkin do Tempo que o chart não deixa desligar.
+#
+# Quando o agente existir, ele ganha uma regra própria para consultar
+# Prometheus, Loki e Tempo.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backends-same-namespace-only
+  namespace: monitoring
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [prometheus, alertmanager, loki, tempo]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# O Alloy é a porta de entrada da telemetria: aplicações de qualquer
+# namespace mandam traces OTLP para ele. Só as portas OTLP ficam abertas
+# para fora; a UI/métricas do Alloy (12345) só de dentro do namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alloy-otlp-from-cluster
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - port: 4317
+          protocol: TCP
+        - port: 4318
+          protocol: TCP
+    - from:
+        - podSelector: {}

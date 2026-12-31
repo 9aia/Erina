@@ -1,0 +1,36 @@
+# Containers devem declarar requests e limite de memória. Sem isso, um único
+# pod com vazamento de memória derruba o nó inteiro (num cluster de um nó, o
+# cluster inteiro).
+#
+# Em Audit: quase todos os charts instalados hoje não declaram limites. A
+# política só registra as violações no PolicyReport; vira Deny depois que os
+# apps existentes forem ajustados.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require requests and memory limits
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          has(c.resources) &&
+          c.resources.?requests.?cpu.hasValue() &&
+          c.resources.?requests.?memory.hasValue() &&
+          c.resources.?limits.?memory.hasValue())
+      message: Containers precisam de requests de CPU e memória e de limite de memória.

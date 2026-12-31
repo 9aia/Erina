@@ -1,0 +1,92 @@
+# Testes das políticas do Kyverno. Rodar da raiz do repositório:
+#   docker run --rm -v "$PWD":/repo:ro -w /repo/tests/policies \
+#     ghcr.io/kyverno/kyverno-cli:v1.20.0 test .
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: erina-policies
+policies:
+  - ../../gitops/policies/disallow-host-access.yaml
+  - ../../gitops/policies/disallow-latest-tag.yaml
+  - ../../gitops/policies/require-resource-limits.yaml
+  - ../../gitops/policies/restrict-image-registries.yaml
+  - ../../gitops/policies/restrict-secret-read.yaml
+exceptions:
+  - ../../gitops/policies/exceptions.yaml
+resources:
+  - resources.yaml
+results:
+  # disallow-host-access
+  - policy: disallow-host-access
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-pod, latest-tag-pod]
+    result: pass
+  - policy: disallow-host-access
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [privileged-pod, privileged-init-pod, host-network-pod, host-path-pod, fake-node-exporter]
+    result: fail
+  - policy: disallow-host-access
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [node-exporter, helper-pod-create-pvc]
+    result: skip
+  - policy: disallow-host-access
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [privileged-deployment]
+    result: fail
+
+  # disallow-latest-tag
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-pod, digest-pod, short-name-pod]
+    result: pass
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [latest-tag-pod, no-tag-pod, registry-port-no-tag-pod]
+    result: fail
+
+  # require-resource-limits
+  - policy: require-resource-limits
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-pod]
+    result: pass
+  - policy: require-resource-limits
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [privileged-pod, latest-tag-pod]
+    result: fail
+
+  # restrict-image-registries
+  - policy: restrict-image-registries
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [good-pod, digest-pod, node-exporter]
+    result: pass
+  - policy: restrict-image-registries
+    isValidatingPolicy: true
+    kind: Pod
+    resources: [short-name-pod, registry-port-no-tag-pod]
+    result: fail
+
+  # restrict-secret-read
+  - policy: restrict-secret-read
+    isValidatingPolicy: true
+    kind: ClusterRole
+    resources: [pod-log-reader, secret-creator, null-rules]
+    result: pass
+  - policy: restrict-secret-read
+    isValidatingPolicy: true
+    kind: ClusterRole
+    resources: [admin]
+    result: skip
+  - policy: restrict-secret-read
+    isValidatingPolicy: true
+    kind: ClusterRole
+    resources: [secret-reader, wildcard-admin]
+    result: fail

@@ -1,0 +1,41 @@
+# Toda imagem precisa de uma versão fixa (tag que não seja "latest", ou
+# digest). Sem isso, o mesmo manifesto roda coisas diferentes em dias
+# diferentes e o Git deixa de descrever o que está no cluster.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow latest tag
+    policies.kyverno.io/severity: medium
+spec:
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  autogen:
+    podControllers:
+      controllers: [deployments, statefulsets, daemonsets, jobs, cronjobs]
+  variables:
+    - name: images
+      expression: >-
+        (object.spec.containers
+        + object.spec.?initContainers.orValue([])
+        + object.spec.?ephemeralContainers.orValue([])).map(c, c.image)
+  validations:
+    # Com digest (@sha256:...) a imagem é imutável, aceita sempre. Senão, o
+    # trecho depois da última "/" precisa ter ":tag" e a tag não pode ser
+    # "latest". (Olhar só o último segmento evita confundir a porta de um
+    # registry, como "registry:5000/app", com uma tag.)
+    - expression: >-
+        variables.images.all(img,
+          img.contains('@') ||
+          (img.split('/')[img.split('/').size() - 1].contains(':') &&
+           !img.endsWith(':latest')))
+      message: Imagens precisam de uma tag fixa diferente de "latest" (ou de um digest).
